@@ -137,6 +137,13 @@
             class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
         </div>
 
+        <!-- From / To (Vendor / Tenant / Person) -->
+        <div>
+          <label for="fromToInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Tenant / Vendor / Person (From/To)</label>
+          <input id="fromToInput" type="text" maxlength="60" placeholder="e.g., Family Mart, Gojek, Warung Cilacap"
+            class="w-full px-3.5 py-2.5 text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition" />
+        </div>
+
         <!-- Submit -->
         <button type="submit" class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm sm:text-base shadow-sm transition flex items-center justify-center gap-2">
           <i data-lucide="plus-circle" class="w-4 h-4"></i>
@@ -459,7 +466,7 @@
           <div class="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-base shrink-0">${cat.emoji}</div>
           <div class="min-w-0">
             <div class="text-xs sm:text-sm font-semibold text-slate-800 truncate">${escapeHtml(e.description || e.category)}</div>
-            <div class="text-[11px] text-slate-400 truncate">${formatShortDate(e.date)} · ${escapeHtml(e.category)} · ${escapeHtml(e.paymentMethod)}</div>
+            <div class="text-[11px] text-slate-400 truncate">${formatShortDate(e.date)} · ${escapeHtml(e.category)} · ${escapeHtml(e.paymentMethod)}${e.fromTo ? ' · ' + escapeHtml(e.fromTo) : ''}</div>
           </div>
         </div>
         <div class="flex items-center gap-2 shrink-0">
@@ -488,7 +495,7 @@
       const catFilter = document.getElementById('categoryFilter').value;
       const filtered = state.expenses.filter((e) => {
         const matchCat = catFilter === 'ALL' || e.category === catFilter;
-        const matchQuery = !query || (e.description || '').toLowerCase().includes(query) || e.paymentMethod.toLowerCase().includes(query) || e.category.toLowerCase().includes(query);
+        const matchQuery = !query || (e.description || '').toLowerCase().includes(query) || (e.fromTo || '').toLowerCase().includes(query) || e.paymentMethod.toLowerCase().includes(query) || e.category.toLowerCase().includes(query);
         return matchCat && matchQuery;
       });
       const container = document.getElementById('fullLogList');
@@ -658,6 +665,7 @@
         const amount = Number(document.getElementById('amountInput').value);
         const date = document.getElementById('dateInput').value;
         const description = document.getElementById('descInput').value.trim();
+        const fromTo = document.getElementById('fromToInput').value.trim();
         if (!amount || amount <= 0 || !date) return;
 
         const entry = {
@@ -665,6 +673,7 @@
           date,
           category: state.selectedCategory,
           description: description || state.selectedCategory,
+          fromTo,
           amount,
           paymentMethod: state.selectedPayment
         };
@@ -674,6 +683,7 @@
 
         document.getElementById('amountInput').value = '';
         document.getElementById('descInput').value = '';
+        document.getElementById('fromToInput').value = '';
         renderAll();
         showToast(`Added ${formatIDR(amount)} (${entry.category})`);
         sendToGoogleSheet(entry);
@@ -705,7 +715,7 @@
         const rows = state.expenses
           .slice()
           .sort((a, b) => a.date.localeCompare(b.date))
-          .map((e) => `${e.date}\t${e.category}\t${e.description}\t${e.amount}\t${e.paymentMethod}`);
+          .map((e) => `${e.date}\t${e.category}\t${e.description}\t${e.amount}\t${e.paymentMethod}\t${e.fromTo || ''}`);
         copyTextToClipboard(rows.join('\n')).then(() => {
           showToast(`Copied ${rows.length} row(s) — paste into Daily Tracker`);
         });
@@ -717,11 +727,11 @@
           showToast('No expenses to export yet');
           return;
         }
-        const header = 'Date,Category,Description,Amount (IDR),Payment Method\n';
+        const header = 'Date,Category,Description,Amount (IDR),Payment Method,From/To\n';
         const rows = state.expenses
           .slice()
           .sort((a, b) => a.date.localeCompare(b.date))
-          .map((e) => `${e.date},"${e.category.replace(/"/g, '""')}","${e.description.replace(/"/g, '""')}",${e.amount},"${e.paymentMethod}"`);
+          .map((e) => `${e.date},"${e.category.replace(/"/g, '""')}","${e.description.replace(/"/g, '""')}",${e.amount},"${e.paymentMethod}","${(e.fromTo || '').replace(/"/g, '""')}"`);
         const blob = new Blob([header + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
