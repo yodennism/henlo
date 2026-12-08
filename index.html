@@ -30,6 +30,9 @@
         <p class="text-xs sm:text-sm text-slate-500" id="weekRangeLabel">This Week</p>
       </div>
       <div class="flex items-center gap-2">
+        <button id="refreshSyncBtn" type="button" title="Refresh from Google Sheet" class="hidden inline-flex items-center justify-center p-1.5 rounded-full text-xs font-medium bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 transition shadow-sm">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        </button>
         <button id="syncSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition shadow-sm">
           <span id="syncDot" class="w-2 h-2 rounded-full bg-slate-300"></span>
           <span id="syncBtnText">Sheet Sync</span>
@@ -341,12 +344,36 @@
     function updateSyncBadge() {
       const dot = document.getElementById('syncDot');
       const txt = document.getElementById('syncBtnText');
+      const refBtn = document.getElementById('refreshSyncBtn');
       if (state.sheetUrl) {
         dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
         txt.textContent = 'Sheet Connected';
+        refBtn.classList.remove('hidden');
       } else {
         dot.className = 'w-2 h-2 rounded-full bg-slate-300';
         txt.textContent = 'Sheet Sync';
+        refBtn.classList.add('hidden');
+      }
+    }
+
+    async function syncFromGoogleSheet(silent = false) {
+      if (!state.sheetUrl) return;
+      try {
+        const res = await fetch(state.sheetUrl);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const payload = await res.json();
+        if (payload && payload.status === 'ok' && Array.isArray(payload.expenses)) {
+          state.expenses = payload.expenses
+            .filter((e) => e && e.date && typeof e.amount === 'number')
+            .sort((a, b) => b.date.localeCompare(a.date));
+          saveState();
+          renderAll();
+          if (!silent) showToast(`Synced ${state.expenses.length} entries from ${payload.tab || 'Sheet'}`);
+        } else if (!silent && payload && payload.message) {
+          showToast(payload.message);
+        }
+      } catch (err) {
+        if (!silent) showToast('Could not pull from Sheet — showing cached entries');
       }
     }
 
@@ -775,6 +802,11 @@
         syncModal.classList.add('hidden');
         syncModal.classList.remove('flex');
         showToast(url ? 'Google Sheet connected!' : 'Sheet URL cleared');
+        if (url) syncFromGoogleSheet(false);
+      });
+
+      document.getElementById('refreshSyncBtn').addEventListener('click', () => {
+        syncFromGoogleSheet(false);
       });
 
       // Budget Modal
@@ -802,6 +834,7 @@
 
       renderAll();
       if (window.lucide) lucide.createIcons();
+      if (state.sheetUrl) syncFromGoogleSheet(true);
     }
 
     window.addEventListener('DOMContentLoaded', init);
