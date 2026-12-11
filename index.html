@@ -238,6 +238,52 @@
     </div>
   </div>
 
+  <!-- Edit Expense Modal -->
+  <div id="editModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 pop-in max-h-[90vh] overflow-y-auto">
+      <h3 class="text-base font-bold text-slate-900 mb-3">Edit Expense</h3>
+      <form id="editExpenseForm" class="space-y-3">
+        <input id="editIdInput" type="hidden" />
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="editAmountInput" class="block text-xs font-semibold text-slate-600 mb-1">Amount (IDR)</label>
+            <input id="editAmountInput" type="number" inputmode="decimal" min="1" step="any" required
+              class="w-full px-3 py-2 text-sm font-bold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label for="editDateInput" class="block text-xs font-semibold text-slate-600 mb-1">Date</label>
+            <input id="editDateInput" type="date" required
+              class="w-full px-3 py-2 text-sm font-medium bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label for="editCategorySelect" class="block text-xs font-semibold text-slate-600 mb-1">Category</label>
+            <select id="editCategorySelect" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+          </div>
+          <div>
+            <label for="editPaymentSelect" class="block text-xs font-semibold text-slate-600 mb-1">Payment</label>
+            <select id="editPaymentSelect" class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+          </div>
+        </div>
+        <div>
+          <label for="editDescInput" class="block text-xs font-semibold text-slate-600 mb-1">Note / Description</label>
+          <input id="editDescInput" type="text" maxlength="80"
+            class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="editFromToInput" class="block text-xs font-semibold text-slate-600 mb-1">Tenant / Vendor / Person (From/To)</label>
+          <input id="editFromToInput" type="text" maxlength="60"
+            class="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="cancelEditBtn" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700 transition">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Sheet Sync Modal -->
   <div id="syncModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
     <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-5 pop-in">
@@ -356,6 +402,20 @@
       }
     }
 
+    function normalizeDateISO(val) {
+      if (!val) return '';
+      const str = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+      const parsed = new Date(str);
+      if (!isNaN(parsed.getTime())) {
+        const y = parsed.getFullYear();
+        const m = String(parsed.getMonth() + 1).padStart(2, '0');
+        const d = String(parsed.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      return '';
+    }
+
     async function syncFromGoogleSheet(silent = false) {
       if (!state.sheetUrl) return;
       try {
@@ -363,9 +423,20 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const payload = await res.json();
         if (payload && payload.status === 'ok' && Array.isArray(payload.expenses)) {
-          state.expenses = payload.expenses
-            .filter((e) => e && e.date && typeof e.amount === 'number')
+          if (typeof payload.weeklyBudget === 'number' && payload.weeklyBudget > 0) {
+            state.weeklyBudget = payload.weeklyBudget;
+          }
+          const normalized = payload.expenses
+            .map((e) => ({
+              ...e,
+              date: normalizeDateISO(e.date),
+              amount: Number(e.amount) || 0
+            }))
+            .filter((e) => e.date && e.amount > 0)
             .sort((a, b) => b.date.localeCompare(a.date));
+          if (normalized.length > 0 || state.expenses.length === 0) {
+            state.expenses = normalized;
+          }
           saveState();
           renderAll();
           if (!silent) showToast(`Synced ${state.expenses.length} entries from ${payload.tab || 'Sheet'}`);
@@ -374,6 +445,21 @@
         }
       } catch (err) {
         if (!silent) showToast('Could not pull from Sheet — showing cached entries');
+      }
+    }
+
+    async function postActionToSheet(bodyObj, okMsg) {
+      if (!state.sheetUrl) return;
+      try {
+        const res = await fetch(state.sheetUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(bodyObj)
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (okMsg) showToast(okMsg);
+      } catch (err) {
+        showToast('Saved locally (Sheet sync failed — check URL)');
       }
     }
 
@@ -498,6 +584,9 @@
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <span class="text-xs sm:text-sm font-bold text-slate-900">${formatIDR(e.amount)}</span>
+          <button type="button" data-edit="${e.id}" aria-label="Edit expense" class="edit-btn p-1.5 text-slate-300 hover:text-indigo-600 rounded-lg hover:bg-indigo-50 transition">
+            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+          </button>
           <button type="button" data-del="${e.id}" aria-label="Delete expense" class="del-btn p-1.5 text-slate-300 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition">
             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
           </button>
@@ -645,11 +734,25 @@
       document.getElementById('dateInput').value = getLocalTodayISO();
 
       const filterSelect = document.getElementById('categoryFilter');
+      const editCatSelect = document.getElementById('editCategorySelect');
       CATEGORIES.forEach((c) => {
         const opt = document.createElement('option');
         opt.value = c.id;
         opt.textContent = `${c.emoji} ${c.id}`;
         filterSelect.appendChild(opt);
+
+        const opt2 = document.createElement('option');
+        opt2.value = c.id;
+        opt2.textContent = `${c.emoji} ${c.id}`;
+        editCatSelect.appendChild(opt2);
+      });
+
+      const editPaySelect = document.getElementById('editPaymentSelect');
+      PAYMENT_METHODS.forEach((pm) => {
+        const opt = document.createElement('option');
+        opt.value = pm;
+        opt.textContent = pm;
+        editPaySelect.appendChild(opt);
       });
 
       // Tab switching
@@ -716,18 +819,70 @@
         sendToGoogleSheet(entry);
       });
 
-      // Delete delegation
-      const handleDelete = (e) => {
-        const btn = e.target.closest('.del-btn');
-        if (!btn) return;
-        const id = btn.dataset.del;
-        state.expenses = state.expenses.filter((x) => x.id !== id);
+      // Delete & Edit delegation
+      const editModal = document.getElementById('editModal');
+      const handleListClick = (e) => {
+        const delBtn = e.target.closest('.del-btn');
+        if (delBtn) {
+          const id = delBtn.dataset.del;
+          state.expenses = state.expenses.filter((x) => x.id !== id);
+          saveState();
+          renderAll();
+          showToast('Entry removed');
+          return;
+        }
+        const editBtn = e.target.closest('.edit-btn');
+        if (editBtn) {
+          const item = state.expenses.find((x) => x.id === editBtn.dataset.edit);
+          if (!item) return;
+          document.getElementById('editIdInput').value = item.id;
+          document.getElementById('editAmountInput').value = item.amount;
+          document.getElementById('editDateInput').value = item.date;
+          document.getElementById('editCategorySelect').value = item.category;
+          document.getElementById('editPaymentSelect').value = item.paymentMethod;
+          document.getElementById('editDescInput').value = item.description || '';
+          document.getElementById('editFromToInput').value = item.fromTo || '';
+          editModal.classList.remove('hidden');
+          editModal.classList.add('flex');
+        }
+      };
+      document.getElementById('todayList').addEventListener('click', handleListClick);
+      document.getElementById('fullLogList').addEventListener('click', handleListClick);
+
+      document.getElementById('cancelEditBtn').addEventListener('click', () => {
+        editModal.classList.add('hidden');
+        editModal.classList.remove('flex');
+      });
+
+      document.getElementById('editExpenseForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const id = document.getElementById('editIdInput').value;
+        const idx = state.expenses.findIndex((x) => x.id === id);
+        if (idx === -1) return;
+        const amount = Number(document.getElementById('editAmountInput').value);
+        const date = document.getElementById('editDateInput').value;
+        if (!amount || amount <= 0 || !date) return;
+
+        const updated = {
+          ...state.expenses[idx],
+          amount,
+          date,
+          category: document.getElementById('editCategorySelect').value,
+          paymentMethod: document.getElementById('editPaymentSelect').value,
+          description: document.getElementById('editDescInput').value.trim() || document.getElementById('editCategorySelect').value,
+          fromTo: document.getElementById('editFromToInput').value.trim()
+        };
+        state.expenses[idx] = updated;
+        state.expenses.sort((a, b) => b.date.localeCompare(a.date));
         saveState();
         renderAll();
-        showToast('Entry removed');
-      };
-      document.getElementById('todayList').addEventListener('click', handleDelete);
-      document.getElementById('fullLogList').addEventListener('click', handleDelete);
+        editModal.classList.add('hidden');
+        editModal.classList.remove('flex');
+        showToast(`Updated ${formatIDR(updated.amount)}`);
+        if (state.sheetUrl && String(updated.id).startsWith('sheet-')) {
+          postActionToSheet({ action: 'update', ...updated }, 'Updated in Google Sheet');
+        }
+      });
 
       // Search & Filter
       document.getElementById('searchInput').addEventListener('input', renderFullLog);
@@ -822,11 +977,14 @@
       });
       document.getElementById('saveBudgetBtn').addEventListener('click', () => {
         const val = Number(document.getElementById('modalBudgetInput').value);
-        if (val >= 10000) {
+        if (val >= 1) {
           state.weeklyBudget = val;
           saveState();
           renderAll();
           showToast(`Weekly limit set to ${formatIDR(val)}`);
+          if (state.sheetUrl) {
+            postActionToSheet({ action: 'setBudget', weeklyBudget: val });
+          }
         }
         modal.classList.add('hidden');
         modal.classList.remove('flex');
